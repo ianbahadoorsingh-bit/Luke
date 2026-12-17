@@ -109,7 +109,7 @@ import * as faceapi from 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.
 import Anthropic from 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.22.0/+esm';
 
 const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model/';
-const CLAUDE_MODEL = 'claude-opus-5-5';
+const CLAUDE_MODEL = 'claude-haiku-5-5'; // fast and cheap for spoken chat
 const MATCH_DISTANCE = 0.5;   // lower = stricter face matching
 const $ = id => document.getElementById(id);
 
@@ -377,12 +377,10 @@ let client = null;
 async function askClaude(person, messages) {
   client ??= new Anthropic({ apiKey: data.apiKey, dangerouslyAllowBrowser: true });
   if (client.apiKey !== data.apiKey) client = new Anthropic({ apiKey: data.apiKey, dangerouslyAllowBrowser: true });
-  const res = await client.beta.messages.create({
+  const res = await client.messages.create({
     model: CLAUDE_MODEL,
     max_tokens: 2048,
     output_config: { effort: 'low' },           // quick replies for a spoken chat
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',                        // if a reply is declined, let the API retry on a fallback model
     system: systemPrompt(person),
     messages,
   });
