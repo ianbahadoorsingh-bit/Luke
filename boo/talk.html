@@ -38,6 +38,11 @@
   #scare .word { font-size: 14vh; font-weight: 900; color: #e53935; }
   #talkView { position: fixed; inset: 0; background: #0b0b0b; display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 5; padding: 30px; text-align: center; }
   #talkView.on { display: flex; }
+  #picker { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; align-items: center; justify-content: center; flex-direction: column; z-index: 20; }
+  #picker.on { display: flex; }
+  #pickerFaces { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; margin: 16px; }
+  #pickerFaces canvas { border-radius: 10px; cursor: pointer; border: 3px solid transparent; }
+  #pickerFaces canvas:hover { border-color: #e53935; }
   #talkView svg { width: 180px; animation: float 3s ease-in-out infinite; }
   #talkView .said { font-size: 30px; max-width: 900px; margin-top: 20px; }
   #talkView .heard { font-size: 22px; color: #90caf9; margin-top: 14px; min-height: 1.4em; }
@@ -56,7 +61,7 @@
   <p class="hint">Get one at console.anthropic.com → API keys. It's saved only in this browser on this Mac. Only the words people say are sent to Claude.</p>
 
   <h2>2. Who lives here</h2>
-  <p class="hint">For each person, add 3–6 clear photos of their face (different angles and lighting help), or click "Capture from camera" while they look at the laptop.</p>
+  <p class="hint">For each person, add 3–6 clear photos of their face (different angles and lighting help; no sunglasses). Group photos are fine: you'll be asked to click the right face, or click "Capture from camera" while they look at the laptop.</p>
   <div id="people"></div>
   <div class="row">
     <button id="addPerson">+ Add person</button>
@@ -91,6 +96,13 @@
     <ellipse cx="100" cy="150" rx="22" ry="30" fill="#000"/>
   </svg>
   <div class="word">BOO!</div>
+</div>
+
+<div id="picker">
+  <h2 id="pickerTitle" style="margin:0"></h2>
+  <p class="hint">This photo has several people. Click the right face.</p>
+  <div id="pickerFaces"></div>
+  <button id="pickerSkip">Skip this photo</button>
 </div>
 
 <div id="talkView">
@@ -196,14 +208,38 @@ async function descriptorOf(input) {
 
 async function addPhotos(p, files) {
   if (!modelsReady) return alert('Face models are still loading, try again in a moment.');
-  let ok = 0, bad = 0;
+  let ok = 0, bad = 0, skipped = 0;
   for (const f of files) {
     const img = await faceapi.bufferToImage(f);
-    const d = await descriptorOf(img);
-    if (d) { p.samples.push(d); ok++; } else bad++;
+    const faces = await faceapi.detectAllFaces(img, detectOpts()).withFaceLandmarks().withFaceDescriptors();
+    if (!faces.length) { bad++; continue; }
+    // Group photo: ask which face belongs to this person.
+    const i = faces.length === 1 ? 0 : await pickFace(img, faces, p.name);
+    if (i == null) { skipped++; continue; }
+    p.samples.push(Array.from(faces[i].descriptor)); ok++;
   }
   save(); renderPeople();
-  log(`<span class="sys">Added ${ok} face(s) for ${esc(p.name)}${bad ? `, couldn't find a face in ${bad} photo(s)` : ''}.</span>`);
+  log(`<span class="sys">Added ${ok} face(s) for ${esc(p.name)}${bad ? `; no face found in ${bad} photo(s)` : ''}${skipped ? `; skipped ${skipped}` : ''}.</span>`);
+}
+
+function pickFace(img, faces, name) {
+  return new Promise(res => {
+    const box = $('picker'), grid = $('pickerFaces');
+    $('pickerTitle').textContent = `Which one is ${name}?`;
+    grid.innerHTML = '';
+    faces.forEach((f, i) => {
+      const b = f.detection.box, pad = b.width * 0.35;
+      const x = Math.max(0, b.x - pad), y = Math.max(0, b.y - pad);
+      const w = Math.min(img.width - x, b.width + pad * 2), h = Math.min(img.height - y, b.height + pad * 2);
+      const c = document.createElement('canvas'); c.width = 140; c.height = 140 * h / w;
+      c.getContext('2d').drawImage(img, x, y, w, h, 0, 0, c.width, c.height);
+      c.title = 'Face ' + (i + 1);
+      c.onclick = () => { box.classList.remove('on'); res(i); };
+      grid.appendChild(c);
+    });
+    $('pickerSkip').onclick = () => { box.classList.remove('on'); res(null); };
+    box.classList.add('on');
+  });
 }
 
 let stream = null;
